@@ -1,0 +1,40 @@
+[package]
+name = "ama-tauri"
+version = "0.1.0"
+edition = "2021"
+
+# Build as rlib so `cargo build` succeeds without webkit2gtk (no binary link step).
+# Enable feature "tauri-integration" when building the actual desktop app.
+[lib]
+name = "ama_tauri"
+crate-type = ["rlib"]
+
+# Desktop GUI binary — requires webkit2gtk and tauri-integration feature.
+# Build: cargo build --release --features tauri-integration --bin ama-desktop
+[[bin]]
+name = "ama-desktop"
+path = "src/main.rs"
+required-features = ["tauri-integration"]
+
+[features]
+default = []
+# Enables #[tauri::command] attributes and the full Tauri app binary.
+# Requires webkit2gtk on Linux.
+tauri-integration = ["dep:tauri", "dep:serde_json"]
+# Enables real CPAL audio capture. Requires ALSA dev headers on Linux.
+audio-capture = ["dep:cpal"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri  = { version = "2", optional = true , features = [] }
+serde_json = { version = "1", optional = true }
+cpal = { version = "0.15", optional = true }
+num_cpus = "1"
+
+[build-dependencies]
+# Wires webkit2gtk pkg-config and cargo:rerun-if-changed for tauri.conf.json.
+# Only called in build.rs when CARGO_FEATURE_TAURI_INTEGRATION is set.
+tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+# No extra deps — tests use only std and internal types

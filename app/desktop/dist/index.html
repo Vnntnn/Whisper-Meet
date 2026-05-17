@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Meeting Assistant</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0f172a;
+      --surface:   #1e293b;
+      --border:    #334155;
+      --accent:    #38bdf8;
+      --accent-dim:#0ea5e9;
+      --green:     #22c55e;
+      --red:       #ef4444;
+      --yellow:    #f59e0b;
+      --txt:       #f8fafc;
+      --txt2:      #94a3b8;
+      --txt3:      #475569;
+      --radius:    10px;
+    }
+
+    html, body { height: 100%; background: var(--bg); color: var(--txt); font-family: 'Segoe UI', system-ui, sans-serif; font-size: 14px; }
+
+    /* ── Utility ── */
+    .hidden { display: none !important; }
+
+    /* ── Layout ── */
+    .layout { display: grid; grid-template-rows: 52px 1fr; height: 100vh; }
+
+    /* Top bar */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 20px; border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .topbar-left  { display: flex; align-items: center; gap: 12px; }
+    .topbar-logo  { font-size: 20px; }
+    .topbar-title { font-size: 16px; font-weight: 700; }
+    .topbar-tagline { font-size: 12px; color: var(--txt3); }
+    .topbar-right { display: flex; align-items: center; gap: 8px; }
+
+    /* Main split */
+    .main { display: grid; grid-template-columns: 240px 1fr; overflow: hidden; }
+
+    /* Sidebar */
+    .sidebar {
+      display: flex; flex-direction: column; gap: 12px;
+      padding: 16px; border-right: 1px solid var(--border);
+      overflow-y: auto; background: var(--surface);
+    }
+    .sidebar-section { display: flex; flex-direction: column; gap: 8px; }
+    .sidebar-section--bottom { margin-top: auto; }
+    .sidebar-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--txt3); }
+
+    /* Content */
+    .content { display: flex; flex-direction: column; overflow: hidden; }
+
+    /* Recording panel */
+    .rec-panel {
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+      padding: 20px 24px 16px; border-bottom: 1px solid var(--border);
+    }
+    .rec-row { display: flex; align-items: center; gap: 16px; }
+    .rec-actions { display: flex; gap: 8px; align-items: center; }
+
+    /* Waveform */
+    #waveform { width: 360px; height: 48px; border-radius: 8px; background: var(--surface); }
+
+    /* Timer */
+    .timer { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 72px; text-align: center; }
+
+    /* Big record button — pulse uses ::after (transform+opacity only, compositor-only) */
+    .rec-btn {
+      width: 56px; height: 56px; border-radius: 50%;
+      border: 3px solid var(--accent);
+      background: transparent; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: background .15s;
+      position: relative; overflow: visible;
+    }
+    .rec-btn:hover { background: rgba(56,189,248,.1); }
+    .rec-btn.recording { border-color: var(--red); }
+    .rec-btn.recording::after {
+      content: '';
+      position: absolute;
+      inset: -5px;
+      border-radius: 50%;
+      background: rgba(239,68,68,.35);
+      animation: pulse-ring 1.4s ease-out infinite;
+      pointer-events: none;
+      will-change: transform, opacity;
+    }
+    .rec-btn.recording:hover { background: rgba(239,68,68,.1); }
+    .rec-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .rec-btn:disabled:hover { background: transparent; }
+    @keyframes pulse-ring {
+      0%   { transform: scale(.85); opacity: 1; }
+      100% { transform: scale(1.5);  opacity: 0; }
+    }
+
+    .rec-icon { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); transition: background .15s; }
+    .rec-btn.recording .rec-icon { background: var(--red); border-radius: 4px; }
+
+    /* Phase label */
+    .phase-label { font-size: 13px; color: var(--txt2); }
+
+    /* Transcript + Summary panels */
+    .panels { display: grid; grid-template-columns: 1fr 1fr; flex: 1; overflow: hidden; }
+    .panel { display: flex; flex-direction: column; overflow: hidden; }
+    .panel + .panel { border-left: 1px solid var(--border); }
+    .panel-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 16px; border-bottom: 1px solid var(--border);
+      font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--txt3);
+    }
+    .panel-body { flex: 1; overflow-y: auto; padding: 12px 16px; }
+
+    /* Transcript segments */
+    .segment { margin-bottom: 12px; line-height: 1.6; }
+    .segment-meta { font-size: 11px; color: var(--txt3); margin-bottom: 2px; }
+    .segment-text { color: var(--txt); font-size: 14px; }
+
+    /* Summary */
+    .summary-text { color: var(--txt); line-height: 1.8; white-space: pre-wrap; font-size: 14px; }
+    .summary-empty { color: var(--txt3); font-style: italic; }
+
+    /* Panel header right-side items */
+    .panel-count { font-size: 11px; color: var(--txt3); }
+    .panel-spin  { display: inline-block; }
+
+    /* Badges / pills */
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 600;
+    }
+    .badge-blue   { background: rgba(56,189,248,.15); color: var(--accent); border: 1px solid rgba(56,189,248,.3); }
+    .badge-green  { background: rgba(34,197,94,.15);  color: var(--green);  border: 1px solid rgba(34,197,94,.3);  }
+    .badge-red    { background: rgba(239,68,68,.15);  color: var(--red);    border: 1px solid rgba(239,68,68,.3);  }
+    .badge-yellow { background: rgba(245,158,11,.15); color: var(--yellow); border: 1px solid rgba(245,158,11,.3); }
+    .badge-gray   { background: rgba(71,85,105,.3);   color: var(--txt2);   border: 1px solid var(--border);       }
+
+    /* Buttons */
+    .btn {
+      padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--txt); cursor: pointer; font-size: 13px;
+      transition: background .12s, border-color .12s;
+    }
+    .btn:hover { background: var(--surface); border-color: var(--txt3); }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+    .btn-primary { background: var(--accent-dim); border-color: var(--accent); color: #0f172a; font-weight: 600; }
+    .btn-primary:hover { background: var(--accent); }
+    .btn-danger  { background: rgba(239,68,68,.15); border-color: rgba(239,68,68,.4); color: var(--red); }
+    .btn-danger:hover { background: rgba(239,68,68,.25); }
+
+    /* Select */
+    select {
+      width: 100%; padding: 5px 8px; border-radius: 6px;
+      background: var(--bg); border: 1px solid var(--border); color: var(--txt); font-size: 13px;
+    }
+
+    /* Model card */
+    .model-card {
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .model-card-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .model-card-label { font-size: 12px; color: var(--txt2); }
+
+    /* RAM bar */
+    .ram-bar-wrap { display: flex; flex-direction: column; gap: 4px; }
+    .ram-bar-track { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+    .ram-bar-fill  { height: 100%; border-radius: 2px; background: var(--accent); transition: width .5s; width: 0%; }
+    .ram-label { display: flex; justify-content: space-between; font-size: 11px; color: var(--txt3); }
+
+    /* Chunk indicator */
+    .chunk-indicator { font-size: 12px; color: var(--txt3); }
+
+    /* Error toast */
+    .toast {
+      position: fixed; bottom: 16px; right: 16px;
+      background: var(--surface); border: 1px solid var(--red); border-radius: var(--radius);
+      padding: 10px 16px; color: var(--red); font-size: 13px;
+      max-width: 360px; z-index: 100; display: none;
+    }
+    .toast.show { display: block; animation: fadein .2s; will-change: opacity; }
+    @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+
+    /* Spinner */
+    .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; vertical-align: middle; will-change: transform; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Save button row */
+    .save-row { display: flex; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--border); }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<div class="layout">
+
+  <!-- ── Top bar ── -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="topbar-logo" aria-hidden="true">🎙️</span>
+      <span class="topbar-title">AI Meeting Assistant</span>
+      <span class="topbar-tagline">100% บนเครื่อง · ไม่มีข้อมูลออกนอก</span>
+    </div>
+    <div class="topbar-right">
+      <span id="tier-badge" class="badge badge-gray">—</span>
+      <span id="phase-badge" class="badge badge-gray">IDLE</span>
+      <span id="ipc-badge" class="badge badge-gray">NO IPC</span>
+    </div>
+  </header>
+
+  <!-- ── Main ── -->
+  <div class="main">
+
+    <!-- ── Sidebar: Model Manager ── -->
+    <aside class="sidebar">
+
+      <div class="sidebar-section">
+        <div class="sidebar-label">STT Model</div>
+        <div class="model-card">
+          <div class="model-card-row">
+            <span class="model-card-label">Whisper</span>
+            <span id="stt-status" class="badge badge-gray">unloaded</span>
+          </div>
+          <select id="stt-select" aria-label="Whisper STT model">
+            <option value="whisper-tiny">ggml-tiny (75 MB)</option>
+            <option value="whisper-base" selected>ggml-base (145 MB)</option>
+          </select>
+          <div class="model-card-row">
+            <button type="button" class="btn btn-primary" id="stt-load-btn" onclick="loadModel('stt')">Load</button>
+            <button type="button" class="btn btn-danger" id="stt-unload-btn" onclick="unloadModel('stt')" disabled>Unload</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-label">LLM Model</div>
+        <div class="model-card">
+          <div class="model-card-row">
+            <span class="model-card-label">Qwen 2.5</span>
+            <span id="llm-status" class="badge badge-gray">unloaded</span>
+          </div>
+          <select id="llm-select" aria-label="Qwen LLM model">
+            <option value="qwen-0.5b">0.5B Q4 (390 MB)</option>
+            <option value="qwen-1.5b" selected>1.5B Q4 (980 MB)</option>
+          </select>
+          <div class="model-card-row">
+            <button type="button" class="btn btn-primary" id="llm-load-btn" onclick="loadModel('llm')">Load</button>
+            <button type="button" class="btn btn-danger" id="llm-unload-btn" onclick="unloadModel('llm')" disabled>Unload</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <div class="sidebar-label">System</div>
+        <div class="ram-bar-wrap">
+          <div class="ram-label">
+            <span>Available RAM</span>
+            <span id="ram-text">—</span>
+          </div>
+          <div class="ram-bar-track"><div class="ram-bar-fill" id="ram-bar"></div></div>
+        </div>
+      </div>
+
+      <div class="sidebar-section sidebar-section--bottom">
+        <div class="sidebar-label">Chunk size</div>
+        <select id="chunk-size" aria-label="Audio chunk size">
+          <option value="15">15 seconds</option>
+          <option value="30" selected>30 seconds</option>
+          <option value="60">60 seconds</option>
+        </select>
+      </div>
+
+    </aside>
+
+    <!-- ── Content ── -->
+    <div class="content">
+
+      <!-- Recording panel -->
+      <div class="rec-panel">
+        <div class="rec-row">
+          <button type="button" class="rec-btn" id="rec-btn" onclick="toggleRecording()" disabled title="Load STT model first" aria-label="Start recording">
+            <div class="rec-icon"></div>
+          </button>
+          <div>
+            <div class="timer" id="timer">00:00</div>
+            <div class="phase-label" id="phase-label">Load STT model to begin</div>
+          </div>
+          <canvas id="waveform"></canvas>
+        </div>
+        <div class="rec-actions">
+          <button type="button" class="btn" id="summarize-btn" onclick="requestSummary()" disabled>Summarize</button>
+          <button type="button" class="btn" id="clear-btn" onclick="clearSession()">Clear</button>
+          <span id="chunk-indicator" class="chunk-indicator"></span>
+        </div>
+      </div>
+
+      <!-- Transcript + Summary -->
+      <div class="panels">
+
+        <div class="panel">
+          <div class="panel-header">
+            <span>Transcript</span>
+            <span id="seg-count" class="panel-count">0 segments</span>
+          </div>
+          <div class="panel-body" id="transcript-body">
+            <p class="summary-empty">Transcript will appear here during recording…</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <span>Summary</span>
+            <span id="summary-spin" class="panel-spin hidden"><span class="spin"></span></span>
+          </div>
+          <div class="panel-body" id="summary-body">
+            <p class="summary-empty">Thai summary will appear after recording stops…</p>
+          </div>
+          <div class="save-row hidden" id="save-row">
+            <button type="button" class="btn btn-primary" onclick="saveSession()">💾 Save</button>
+            <button type="button" class="btn" onclick="copyTranscript()">Copy Transcript</button>
+            <button type="button" class="btn" onclick="copySummary()">Copy Summary</button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ────────────────────────────────────────────────────────────────────────────
+// IPC bridge — wraps window.__TAURI__ when available, stubs for browser dev
+// ────────────────────────────────────────────────────────────────────────────
+const IPC = (() => {
+  if (window.__TAURI__) {
+    const inv = window.__TAURI__.core?.invoke ?? window.__TAURI__.invoke;
+    document.getElementById('ipc-badge').textContent = 'Tauri IPC';
+    document.getElementById('ipc-badge').className = 'badge badge-green';
+    return { invoke: inv };
+  }
+  document.getElementById('ipc-badge').textContent = 'Browser (stub)';
+  document.getElementById('ipc-badge').className = 'badge badge-yellow';
+  const STUBS = {
+    get_device_tier: async () => 'high',
+    load_model: async () => { await sleep(800); },
+    unload_model: async () => {},
+    transcribe_chunk: async ({ audio }) => {
+      await sleep(600);
+      const texts = [
+        'สวัสดีครับ เริ่มต้นการประชุมวันนี้',
+        'เราจะ deploy server ใหม่ในสัปดาห์หน้า',
+        'API endpoint ต้องรองรับ 1000 requests ต่อวินาที',
+        'database schema ต้องการการ migration ก่อน',
+        'ทีม backend จะแก้ไข bug ภายในวันศุกร์',
+      ];
+      const i = Math.floor(Math.random() * texts.length);
+      return [{ start: 0.0, end: audio.length / 16000, text: texts[i] }];
+    },
+    generate_summary: async () => {
+      await sleep(1200);
+      return 'สรุปการประชุม: ทีมวางแผน deploy server ใหม่สัปดาห์หน้า API ต้องรองรับ 1,000 req/s และต้อง migrate database schema ก่อน ทีม backend จะแก้ไข bug ภายในวันศุกร์';
+    },
+  };
+  return { invoke: async (cmd, args) => STUBS[cmd]?.(args) ?? Promise.reject(`Unknown: ${cmd}`) };
+})();
+
+// ────────────────────────────────────────────────────────────────────────────
+// App state
+// ────────────────────────────────────────────────────────────────────────────
+const S = {
+  phase: 'idle',        // idle | recording | transcribing | summarizing | done
+  sttLoaded: false,
+  llmLoaded: false,
+  sttModelId: 'whisper-base',
+  llmModelId: 'qwen-1.5b',
+  segments: [],          // [{start, end, text}]
+  summary: '',
+  elapsed: 0,
+  timerHandle: null,
+  recorder: null,
+  waveHandle: null,
+};
+
+// ────────────────────────────────────────────────────────────────────────────
+// Bootstrap
+// ────────────────────────────────────────────────────────────────────────────
+(async () => {
+  try {
+    const tier = await IPC.invoke('get_device_tier', {});
+    const el = document.getElementById('tier-badge');
+    const map = { high: ['HIGH', 'badge-green'], mid: ['MID', 'badge-yellow'], low: ['LOW', 'badge-red'] };
+    const [label, cls] = map[tier] ?? ['?', 'badge-gray'];
+    el.textContent = label;
+    el.className = `badge ${cls}`;
+  } catch(_) { /* non-fatal */ }
+  refreshRam();
+  setInterval(refreshRam, 5000);
+})();
+
+async function refreshRam() {
+  try {
+    const res = await fetch('/proc/meminfo').catch(() => null);
+    if (res?.ok) {
+      const text = await res.text();
+      const avail = parseInt(text.match(/MemAvailable:\s*(\d+)/)?.[1] ?? '0') / 1048576;
+      const total = parseInt(text.match(/MemTotal:\s*(\d+)/)?.[1]    ?? '0') / 1048576;
+      if (total > 0) {
+        const pct = Math.round((avail / total) * 100);
+        document.getElementById('ram-text').textContent = `${avail.toFixed(1)} / ${total.toFixed(1)} GB`;
+        const bar = document.getElementById('ram-bar');
+        bar.style.width = `${pct}%`;
+        bar.style.background = pct < 20 ? 'var(--red)' : pct < 40 ? 'var(--yellow)' : 'var(--accent)';
+        return;
+      }
+    }
+  } catch(_) {}
+  document.getElementById('ram-text').textContent = 'n/a';
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Model management
+// ────────────────────────────────────────────────────────────────────────────
+async function loadModel(kind) {
+  const selectId = kind === 'stt' ? 'stt-select' : 'llm-select';
+  const modelId   = document.getElementById(selectId).value;
+  const loadBtn   = document.getElementById(`${kind}-load-btn`);
+  const unloadBtn = document.getElementById(`${kind}-unload-btn`);
+  const statusEl  = document.getElementById(`${kind}-status`);
+
+  loadBtn.disabled = true;
+  loadBtn.innerHTML = '<span class="spin"></span> Loading…';
+  statusEl.textContent = 'loading…';
+  statusEl.className = 'badge badge-yellow';
+
+  try {
+    await IPC.invoke('load_model', { model_id: modelId });
+    if (kind === 'stt') { S.sttLoaded = true; S.sttModelId = modelId; }
+    else                { S.llmLoaded = true; S.llmModelId = modelId; }
+    statusEl.textContent = modelId.split('-').pop() + ' ✓';
+    statusEl.className = 'badge badge-green';
+    loadBtn.textContent = 'Reload';
+    loadBtn.disabled = false;
+    unloadBtn.disabled = false;
+  } catch(e) {
+    statusEl.textContent = 'error';
+    statusEl.className = 'badge badge-red';
+    loadBtn.textContent = 'Load';
+    loadBtn.disabled = false;
+    toast(`Load failed: ${e}`);
+  }
+  updateUI();
+}
+
+async function unloadModel(kind) {
+  const modelId   = kind === 'stt' ? S.sttModelId : S.llmModelId;
+  const loadBtn   = document.getElementById(`${kind}-load-btn`);
+  const unloadBtn = document.getElementById(`${kind}-unload-btn`);
+  const statusEl  = document.getElementById(`${kind}-status`);
+
+  unloadBtn.disabled = true;
+  try {
+    await IPC.invoke('unload_model', { model_id: modelId });
+    if (kind === 'stt') S.sttLoaded = false;
+    else                S.llmLoaded = false;
+    statusEl.textContent = 'unloaded';
+    statusEl.className = 'badge badge-gray';
+    loadBtn.textContent = 'Load';
+    loadBtn.disabled = false;
+  } catch(e) {
+    unloadBtn.disabled = false;
+    toast(`Unload failed: ${e}`);
+  }
+  updateUI();
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Recording
+// ────────────────────────────────────────────────────────────────────────────
+async function toggleRecording() {
+  if (S.phase === 'recording') {
+    await stopRecording();
+  } else {
+    await startRecording();
+  }
+}
+
+async function startRecording() {
+  if (!S.sttLoaded) { toast('Load STT model first'); return; }
+  try {
+    S.recorder = new AudioChunker(
+      parseInt(document.getElementById('chunk-size').value),
+      processChunk
+    );
+    await S.recorder.start();
+  } catch(e) {
+    toast(`Microphone error: ${e.message ?? e}`);
+    return;
+  }
+  S.phase = 'recording';
+  S.elapsed = 0;
+  S.timerHandle = setInterval(() => { S.elapsed++; updateTimer(); }, 1000);
+  startWaveform(S.recorder.analyser);
+  updateUI();
+}
+
+async function stopRecording() {
+  S.phase = 'transcribing';
+  updateUI();
+  if (S.recorder) {
+    await S.recorder.stop();
+    S.recorder = null;
+  }
+  clearInterval(S.timerHandle);
+  stopWaveform();
+  S.phase = S.segments.length > 0 ? 'done' : 'idle';
+  updateUI();
+  if (S.llmLoaded && S.segments.length > 0) await requestSummary();
+}
+
+async function processChunk(samples) {
+  const prevPhase = S.phase;
+  if (prevPhase === 'recording') S.phase = 'transcribing';
+  updateChunkIndicator('Processing chunk…');
+  try {
+    const segs = await IPC.invoke('transcribe_chunk', { audio: Array.from(samples) });
+    for (const seg of segs) {
+      if (seg.text.trim()) S.segments.push(seg);
+    }
+    renderTranscript();
+  } catch(e) {
+    toast(`Transcription error: ${e}`);
+  }
+  if (prevPhase === 'recording') S.phase = 'recording';
+  updateChunkIndicator('');
+  updateUI();
+}
+
+async function requestSummary() {
+  if (!S.llmLoaded)       { toast('Load LLM model first'); return; }
+  if (!S.segments.length) { toast('No transcript to summarize'); return; }
+  S.phase = 'summarizing';
+  updateUI();
+  document.getElementById('summary-spin').classList.remove('hidden');
+  const clusterText = S.segments.map(s => s.text).join('\n');
+  const prompt = `<|im_start|>system\nคุณเป็นผู้ช่วยสรุปการประชุม สรุปเป็นภาษาไทย\nรักษาคำศัพท์เทคนิคภาษาอังกฤษไว้ตามเดิม เช่น deploy, server, API, database\nตอบสั้นกระชับ ไม่เกิน 3-4 ประโยค<|im_end|>\n<|im_start|>user\n${clusterText}<|im_end|>\n<|im_start|>assistant\n`;
+  try {
+    S.summary = await IPC.invoke('generate_summary', { prompt, max_tokens: 256 });
+    renderSummary();
+  } catch(e) {
+    toast(`Summary error: ${e}`);
+  }
+  document.getElementById('summary-spin').classList.add('hidden');
+  S.phase = 'done';
+  updateUI();
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// UI rendering
+// ────────────────────────────────────────────────────────────────────────────
+function updateUI() {
+  const recBtn      = document.getElementById('rec-btn');
+  const phaseLabel  = document.getElementById('phase-label');
+  const phaseBadge  = document.getElementById('phase-badge');
+  const summarizeBtn = document.getElementById('summarize-btn');
+  const saveRow     = document.getElementById('save-row');
+
+  const phases = {
+    idle:         ['Load STT model to begin',    'IDLE',        'badge-gray'],
+    recording:    ['Recording… click to stop',   'RECORDING',   'badge-red'],
+    transcribing: ['Processing audio chunk…',    'PROCESSING',  'badge-yellow'],
+    summarizing:  ['Generating summary…',        'SUMMARIZING', 'badge-yellow'],
+    done:         ['Session complete',           'DONE',        'badge-green'],
+  };
+  const [label, badgeText, badgeCls] = phases[S.phase] ?? phases.idle;
+  phaseLabel.textContent = S.sttLoaded ? label : 'Load STT model to begin';
+  phaseBadge.textContent = badgeText;
+  phaseBadge.className   = `badge ${badgeCls}`;
+
+  recBtn.disabled = !S.sttLoaded || S.phase === 'transcribing' || S.phase === 'summarizing';
+  recBtn.classList.toggle('recording', S.phase === 'recording');
+  recBtn.setAttribute('aria-label', S.phase === 'recording' ? 'Stop recording' : 'Start recording');
+
+  summarizeBtn.disabled = !S.llmLoaded || !S.segments.length || S.phase === 'recording' || S.phase === 'summarizing';
+  saveRow.classList.toggle('hidden', !(S.phase === 'done' && S.summary));
+
+  document.getElementById('seg-count').textContent = `${S.segments.length} segment${S.segments.length !== 1 ? 's' : ''}`;
+}
+
+function renderTranscript() {
+  const body = document.getElementById('transcript-body');
+  if (!S.segments.length) {
+    body.innerHTML = '<p class="summary-empty">Transcript will appear here during recording…</p>';
+    return;
+  }
+  body.innerHTML = S.segments.map(seg => {
+    const t = fmtTime(seg.start);
+    return `<div class="segment">
+      <div class="segment-meta">[${t}]</div>
+      <div class="segment-text">${escHtml(seg.text)}</div>
+    </div>`;
+  }).join('');
+  body.scrollTop = body.scrollHeight;
+}
+
+function renderSummary() {
+  const body = document.getElementById('summary-body');
+  if (!S.summary) {
+    body.innerHTML = '<p class="summary-empty">Thai summary will appear after recording stops…</p>';
+    return;
+  }
+  body.innerHTML = `<p class="summary-text">${escHtml(S.summary)}</p>`;
+}
+
+function updateTimer() {
+  const m = String(Math.floor(S.elapsed / 60)).padStart(2, '0');
+  const s = String(S.elapsed % 60).padStart(2, '0');
+  document.getElementById('timer').textContent = `${m}:${s}`;
+}
+
+function updateChunkIndicator(msg) {
+  document.getElementById('chunk-indicator').textContent = msg;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Waveform
+// ────────────────────────────────────────────────────────────────────────────
+function startWaveform(analyser) {
+  const canvas = document.getElementById('waveform');
+  const ctx    = canvas.getContext('2d');
+  canvas.width  = canvas.offsetWidth  * devicePixelRatio;
+  canvas.height = canvas.offsetHeight * devicePixelRatio;
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+
+  if (!analyser) {
+    let t = 0;
+    S.waveHandle = setInterval(() => {
+      ctx.clearRect(0, 0, W, H);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let x = 0; x < W; x++) {
+        const y = H/2 + Math.sin((x / W * 6 + t) * Math.PI) * (H * .35) * (0.3 + 0.7 * Math.random());
+        x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      t += 0.08;
+    }, 40);
+    return;
+  }
+
+  const buf = new Uint8Array(analyser.frequencyBinCount);
+  function draw() {
+    if (!S.waveHandle) return;
+    S.waveHandle = requestAnimationFrame(draw);
+    analyser.getByteTimeDomainData(buf);
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    const step = buf.length / W;
+    for (let x = 0; x < W; x++) {
+      const v = buf[Math.floor(x * step)] / 128 - 1;
+      const y = H/2 + v * H * .45;
+      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  S.waveHandle = requestAnimationFrame(draw);
+}
+
+function stopWaveform() {
+  if (typeof S.waveHandle === 'number') cancelAnimationFrame(S.waveHandle);
+  else clearInterval(S.waveHandle);
+  S.waveHandle = null;
+  const canvas = document.getElementById('waveform');
+  canvas.getContext('2d').clearRect(0, 0, canvas.offsetWidth, canvas.offsetHeight);
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Session actions
+// ────────────────────────────────────────────────────────────────────────────
+function clearSession() {
+  if (S.phase === 'recording') { toast('Stop recording first'); return; }
+  S.segments = [];
+  S.summary  = '';
+  S.elapsed  = 0;
+  S.phase    = 'idle';
+  updateTimer();
+  renderTranscript();
+  renderSummary();
+  updateUI();
+}
+
+function saveSession() {
+  const ts   = new Date().toISOString().replace(/[:.]/g, '-');
+  const data = { timestamp: new Date().toISOString(), duration: S.elapsed, segments: S.segments, summary: S.summary };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a    = document.createElement('a');
+  a.href     = URL.createObjectURL(blob);
+  a.download = `meeting-${ts}.json`;
+  a.click();
+}
+
+function copyTranscript() {
+  const text = S.segments.map(s => `[${fmtTime(s.start)}] ${s.text}`).join('\n');
+  navigator.clipboard.writeText(text).then(() => toast('Transcript copied', true));
+}
+
+function copySummary() {
+  navigator.clipboard.writeText(S.summary).then(() => toast('Summary copied', true));
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// AudioChunker — captures mic at 16 kHz mono, emits Float32Array chunks
+// ────────────────────────────────────────────────────────────────────────────
+class AudioChunker {
+  constructor(chunkSecs, onChunk) {
+    this.chunkSecs = chunkSecs;
+    this.onChunk   = onChunk;
+    this.stream    = null;
+    this.ctx       = null;
+    this.source    = null;
+    this.processor = null;
+    this.analyser  = null;
+    this.buf       = [];
+    this.active    = false;
+  }
+
+  async start() {
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 16000 }, video: false });
+    this.ctx    = new AudioContext({ sampleRate: 16000 });
+    this.source = this.ctx.createMediaStreamSource(this.stream);
+
+    this.analyser = this.ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+
+    this.processor = this.ctx.createScriptProcessor(4096, 1, 1);
+    this.processor.onaudioprocess = (e) => {
+      if (!this.active) return;
+      const samples = e.inputBuffer.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) this.buf.push(samples[i]);
+      const needed = this.ctx.sampleRate * this.chunkSecs;
+      if (this.buf.length >= needed) {
+        const chunk = new Float32Array(this.buf.splice(0, needed));
+        this.onChunk(chunk);
+      }
+    };
+
+    this.source.connect(this.analyser);
+    this.source.connect(this.processor);
+    this.processor.connect(this.ctx.destination);
+    this.active = true;
+  }
+
+  async stop() {
+    this.active = false;
+    this.processor?.disconnect();
+    this.analyser?.disconnect();
+    this.source?.disconnect();
+    await this.ctx?.close();
+    this.stream?.getTracks().forEach(t => t.stop());
+    if (this.buf.length > 0) {
+      const chunk = new Float32Array(this.buf);
+      this.buf = [];
+      await this.onChunk(chunk);
+    }
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Utilities
+// ────────────────────────────────────────────────────────────────────────────
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+function fmtTime(secs) {
+  const m = String(Math.floor(secs / 60)).padStart(2, '0');
+  const s = String(Math.floor(secs % 60)).padStart(2, '0');
+  return `${m}:${s}`;
+}
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+let _toastTimer;
+function toast(msg, success = false) {
+  const el = document.getElementById('toast');
+  el.textContent       = msg;
+  el.style.borderColor = success ? 'var(--green)' : 'var(--red)';
+  el.style.color       = success ? 'var(--green)' : 'var(--red)';
+  el.classList.add('show');
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+</script>
+</body>
+</html>

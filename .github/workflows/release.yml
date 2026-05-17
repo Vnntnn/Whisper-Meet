@@ -1,0 +1,57 @@
+name: Release — Build Desktop Bundles
+
+on:
+  workflow_dispatch: {}
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-desktop:
+    name: Build desktop bundles
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup pnpm
+        run: npm install -g pnpm@8
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Setup Rust
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+          profile: minimal
+
+      - name: Build frontend (if applicable)
+        working-directory: app/desktop
+        run: |
+          if [ -f package.json ]; then
+            pnpm --filter desktop build || true
+          fi
+
+      - name: Run Tauri build via CLI
+        working-directory: app/desktop/src-tauri
+        run: |
+          pnpm dlx @tauri-apps/cli@2 tauri build --ci
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-bundles-${{ matrix.os }}
+          path: |
+            app/desktop/src-tauri/target/release/bundle/**/*.AppImage
+            app/desktop/src-tauri/target/release/bundle/**/*.dmg
+            app/desktop/src-tauri/target/release/bundle/**/*.msi

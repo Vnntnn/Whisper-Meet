@@ -1,0 +1,82 @@
+services:
+
+  # ── Unit tests (no models required, < 60s) ───────────────────────────────────
+  test:
+    build:
+      context: .
+      target: runtime
+      dockerfile: Dockerfile
+    image: ama:runtime
+    environment:
+      - LD_LIBRARY_PATH=/app/dist
+    command: python3 -m pytest tests/unit/ -v --tb=short
+    volumes:
+      # Mount models read-only if present (integration tests use them)
+      - ./dist/models:/app/dist/models:ro
+
+  # ── Integration tests (requires model files in dist/models/) ─────────────────
+  test-integration:
+    build:
+      context: .
+      target: runtime
+      dockerfile: Dockerfile
+    image: ama:runtime
+    environment:
+      - LD_LIBRARY_PATH=/app/dist
+    command: python3 -m pytest tests/integration/ -v --tb=short
+    volumes:
+      - ./dist/models:/app/dist/models:ro
+
+  # ── Performance benchmark ─────────────────────────────────────────────────────
+  bench:
+    build:
+      context: .
+      target: runtime
+      dockerfile: Dockerfile
+    image: ama:runtime
+    environment:
+      - LD_LIBRARY_PATH=/app/dist
+    command: >
+      python3 tools/benchmark.py --full
+        --output /results/benchmark_results.json
+    volumes:
+      - ./dist/models:/app/dist/models:ro
+      - ./results:/results
+
+  # ── Tauri desktop GUI ─────────────────────────────────────────────────────────
+  # Supports both Wayland (preferred) and X11 (fallback).
+  #
+  # Wayland (recommended — no MESA/EGL errors):
+  #   docker compose --profile gui up app
+  #   (WAYLAND_DISPLAY and XDG_RUNTIME_DIR auto-detected from host env)
+  #
+  # X11 fallback:
+  #   xhost +local:docker
+  #   WAYLAND_DISPLAY="" docker compose --profile gui up app
+  app:
+    profiles: [gui]             # excluded from plain `docker compose up`
+    build:
+      context: .
+      target: runtime
+      dockerfile: Dockerfile
+    image: ama:runtime
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+      - XDG_RUNTIME_DIR=/tmp/runtime
+      - LD_LIBRARY_PATH=/app/dist
+      # GTK prefers Wayland when socket is mounted; falls back to X11 automatically
+      - GDK_BACKEND=${GDK_BACKEND:-wayland,x11}
+    network_mode: host
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128   # GPU render node (software fallback ok)
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - ${XDG_RUNTIME_DIR:-/run/user/1000}/${WAYLAND_DISPLAY:-wayland-0}:/tmp/runtime/${WAYLAND_DISPLAY:-wayland-0}
+      - ./dist/models:/app/dist/models:ro
+      # Meeting data persisted outside the container
+      - ama-data:/root/.local/share/ama
+    command: /app/ama-desktop
+
+volumes:
+  ama-data:
