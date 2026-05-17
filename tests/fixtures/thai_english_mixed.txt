@@ -1,0 +1,4 @@
+ทีมงานอภิปราย deploy strategy บน cloud infrastructure
+ตกลงใช้ API gateway สำหรับ microservices architecture
+database จะย้ายไปบน server ใหม่ในเดือนหน้า
+deadline ของ release cycle คือสิ้นเดือน

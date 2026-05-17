@@ -1,0 +1,4 @@
+deploy API ระบบใหม่บน server
+ทำ database migration ก่อนวันศุกร์
+ทำ documentation และส่งรายงาน
+กำหนด deadline deploy ทุกวันศุกร์

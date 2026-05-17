@@ -1,0 +1,51 @@
+# ── Git internals ─────────────────────────────────────────────────────────────
+.git
+**/.git
+
+# ── Rust build artifacts ───────────────────────────────────────────────────────
+target/
+Cargo.lock.bak
+
+# ── Node / pnpm ───────────────────────────────────────────────────────────────
+node_modules/
+**/node_modules/
+.pnpm-store/
+dist-ts/
+*.tsbuildinfo
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+
+# ── Build logs ────────────────────────────────────────────────────────────────
+*.log
+build_native.log
+
+# ── Benchmark results ─────────────────────────────────────────────────────────
+benchmark_results.json
+results/
+
+# ── Pre-built .so files — rebuilt inside the container from source ─────────────
+# Models are NOT excluded; they are bind-mounted via docker-compose volumes.
+dist/*.so
+dist/*.so.*
+dist/*.dylib
+# But keep dist/models/ structure so docker compose volume mount works without error
+# (models themselves are excluded by .gitignore rules and not in the repo)
+
+# ── IDE / OS ─────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ── Secrets / env ─────────────────────────────────────────────────────────────
+.env
+.env.*
+secrets/

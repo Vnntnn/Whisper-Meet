@@ -1,0 +1,9 @@
+[submodule "native/whisper"]
+	path = native/whisper
+	url = https://github.com/ggerganov/whisper.cpp.git
+[submodule "native/llama"]
+	path = native/llama
+	url = https://github.com/ggerganov/llama.cpp.git
+[submodule "native/rnnoise"]
+	path = native/rnnoise
+	url = https://github.com/xiph/rnnoise.git
