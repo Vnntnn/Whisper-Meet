@@ -1,12 +1,14 @@
-name: Release Automate — Build Linux AppImage, Privacy Check, Tag
+name: Release Automate — Build Linux Bundles + Privacy Check
 
 on:
   workflow_dispatch: {}
 
 jobs:
   linux-release:
-    name: Build Linux AppImage + Privacy Check
+    name: Build Linux bundles + Privacy Check
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
@@ -30,48 +32,41 @@ jobs:
           toolchain: stable
           profile: minimal
 
-      - name: Build frontend (if applicable)
-        working-directory: app/desktop
+      - name: Install Linux system dependencies
         run: |
-          if [ -f package.json ]; then
-            pnpm --filter desktop build || true
-          fi
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
 
-      - name: Run Tauri build (Linux AppImage)
+      - name: Run Tauri build (Linux)
         working-directory: app/desktop/src-tauri
         run: |
-          pnpm dlx @tauri-apps/cli@2 tauri build --ci
+          pnpm dlx @tauri-apps/cli@2 build --ci --bundles deb,rpm -- --features tauri-integration
 
-      - name: Find AppImage
-        id: find_appimage
+      - name: Find bundle
+        id: find_bundle
         run: |
           set -e
-          shopt -s globstar || true
-          FILES=(app/desktop/src-tauri/target/release/bundle/**/*.AppImage)
-          if [ ${#FILES[@]} -eq 0 ] || [ "${FILES[0]}" = "app/desktop/src-tauri/target/release/bundle/**/*.AppImage" ]; then
-            echo "No AppImage found" >&2
+          FILE=$(find target/release/bundle -name "*.deb" | head -1)
+          if [ -z "$FILE" ]; then
+            echo "No .deb bundle found" >&2
             exit 1
           fi
-          echo "appimage=${FILES[0]}" >> $GITHUB_OUTPUT
+          echo "bundle=$FILE" >> $GITHUB_OUTPUT
 
       - name: Run privacy check
         run: |
           chmod +x scripts/privacy_check.sh
-          ./scripts/privacy_check.sh "${{ steps.find_appimage.outputs.appimage }}" 12
+          ./scripts/privacy_check.sh "${{ steps.find_bundle.outputs.bundle }}" 12
 
-      - name: Update AGENT_CHECKLIST.md P8 items
-        run: |
-          sed -i 's/- \[ \] P8-01 Desktop builds (Linux \.AppImage, macOS \.dmg, Windows \.msi)/- [x] P8-01 Desktop builds (Linux .AppImage, macOS .dmg, Windows .msi)/' AGENT_CHECKLIST.md
-          sed -i 's/- \[ \] P8-04 GATE-8 PASS/- [x] P8-04 GATE-8 PASS/' AGENT_CHECKLIST.md || true
-          git config user.name "gha-bot"
-          git config user.email "gha-bot@users.noreply.github.com"
-          git add AGENT_CHECKLIST.md
-          git commit -m "ci: mark P8 desktop and gate-8 as done (automated)" || echo "no changes to commit"
-          git push
-
-      - name: Create and push git tag v1.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git tag -a v1.0.0 -m "Release v1.0.0" || echo "tag exists"
-          git push origin --tags || true
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-bundles-linux
+          path: |
+            target/release/bundle/**/*.deb
+            target/release/bundle/**/*.rpm
