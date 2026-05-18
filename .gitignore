@@ -1,0 +1,94 @@
+# ── AI Agent / Claude Code ──────────────────────────────────────────────────
+CLAUDE.md
+CLAUDE.original.md
+AGENT_CHECKLIST.md
+BLUEPRINT.md
+AGENTS.md
+MEMORY.md
+ONBOARDING.md
+*.CLAUDE.md
+.claude/
+memory/
+
+# Catch all AI markdown files in any subdirectory
+**/CLAUDE.md
+**/CLAUDE.original.md
+**/AGENTS.md
+**/AGENT_CHECKLIST.md
+
+# ── Build artifacts ──────────────────────────────────────────────────────────
+target/
+dist/libvad.so
+dist/librnnoise.so
+dist/libwhisper.so*
+dist/libllama.so*
+dist/libggml*.so*
+dist/*.so*
+dist/*.dylib
+dist/*.dll
+
+# ── Model files (too large for git) ─────────────────────────────────────────
+dist/models/
+*.gguf
+*.bin
+*.pt
+*.onnx
+
+# ── Rust ─────────────────────────────────────────────────────────────────────
+target/
+Cargo.lock
+
+# ── Node / pnpm ──────────────────────────────────────────────────────────────
+node_modules/
+**/node_modules/
+.pnpm-store/
+.pnpm-debug.log
+dist/
+.vite/
+
+# ── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+**/.pytest_cache/
+*.egg-info/
+.venv/
+venv/
+
+# ── Benchmark / test output ──────────────────────────────────────────────────
+benchmark_results.json
+results/
+*.json.bak
+
+# ── AppImage / bundle output ─────────────────────────────────────────────────
+*.AppImage
+*.deb
+*.rpm
+*.msi
+*.dmg
+*.ipa
+*.aab
+*.apk
+
+# ── macOS ─────────────────────────────────────────────────────────────────────
+.DS_Store
+**/.DS_Store
+
+# ── Tauri ─────────────────────────────────────────────────────────────────────
+app/desktop/src-tauri/gen/
+WixTools*/
+
+# ── Editor / IDE ──────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ── Misc generated ────────────────────────────────────────────────────────────
+ss-wrapper/
+package/
+ama-desktop
+*.log
