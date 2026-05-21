@@ -2,6 +2,7 @@
 name = "ama-tauri"
 version = "0.1.0"
 edition = "2021"
+default-run = "ama-tauri"
 
 # Build as rlib so `cargo build` succeeds without webkit2gtk (no binary link step).
 # Enable feature "tauri-integration" when building the actual desktop app.
@@ -12,7 +13,7 @@ crate-type = ["rlib"]
 # Desktop GUI binary — requires webkit2gtk and tauri-integration feature.
 # Build: cargo build --release --features tauri-integration --bin ama-desktop
 [[bin]]
-name = "ama-desktop"
+name = "ama-tauri"
 path = "src/main.rs"
 required-features = ["tauri-integration"]
 

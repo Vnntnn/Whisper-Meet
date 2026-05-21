@@ -69,7 +69,6 @@ function kMeans(
   const V = vectors[0]?.length ?? 0;
   const rng = seededRng(seed);
 
-  // Seeded shuffle to pick initial centroids
   const order = Array.from({ length: n }, (_, i) => i);
   for (let i = n - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -80,7 +79,6 @@ function kMeans(
   let assignments = new Array<number>(n).fill(0);
 
   for (let iter = 0; iter < maxIter; iter++) {
-    // Assign each point to nearest centroid (cosine similarity)
     const next = vectors.map(v => {
       let best = 0;
       let bestSim = -Infinity;
@@ -94,7 +92,6 @@ function kMeans(
     if (next.every((a, i) => a === assignments[i])) break;
     assignments = next;
 
-    // Recompute centroids
     for (let ki = 0; ki < k; ki++) {
       const members = vectors.filter((_, i) => assignments[i] === ki);
       if (members.length === 0) continue;
@@ -107,21 +104,64 @@ function kMeans(
   return assignments;
 }
 
+// ── Short-segment filtering (opt-spec §2.3) ──────────────────────────────────
+
+const MIN_SEGMENT_TOKENS = 10;
+
 /**
- * Cluster transcript segments into k groups using TF-IDF cosine K-Means.
- * k is clamped to Math.min(4, segments.length).
- * Returns number[] — cluster id per segment index.
+ * Cluster transcript segments into k groups.
+ *
+ * Coherence rule: segments with fewer than MIN_SEGMENT_TOKENS tokens are
+ * excluded from the K-Means run and post-assigned to the cluster of their
+ * nearest long-segment neighbor (cosine TF-IDF). Short segments are common
+ * (acknowledgements, single-word interjections) and pollute centroids.
  */
 export function clusterSegments(segments: string[], k = 4): number[] {
   if (segments.length === 0) return [];
-  const actualK = Math.min(k, segments.length);
-  if (segments.length <= actualK) return segments.map((_, i) => i);
+
+  // Identify segments long enough to drive cluster centroids.
+  const longIdx: number[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    if (tokenize(segments[i]).length >= MIN_SEGMENT_TOKENS) longIdx.push(i);
+  }
+
+  // If too few long segments, fall back to round-robin.
+  if (longIdx.length === 0) {
+    const actualK = Math.min(k, segments.length);
+    return segments.map((_, i) => i % Math.max(1, actualK));
+  }
+
+  // Clamp k against the number of long segments — never cluster more than we have.
+  const actualK = Math.min(k, longIdx.length);
 
   const vectors = tfidfVectorize(segments);
+  if (vectors[0]?.length === 0) {
+    return segments.map((_, i) => i % Math.max(1, actualK));
+  }
 
-  // Zero-vector fallback: if all docs are identical / empty vocab, assign round-robin
-  const hasContent = vectors.some(v => v.some(x => x !== 0));
-  if (!hasContent) return segments.map((_, i) => i % actualK);
+  const longVectors = longIdx.map(i => vectors[i]);
+  const longAssignments = kMeans(longVectors, actualK, 20, 42);
 
-  return kMeans(vectors, actualK, 20, 42);
+  // Build full assignment array — long segments get their cluster, short
+  // segments inherit from their nearest long-segment neighbor.
+  const full = new Array<number>(segments.length).fill(0);
+  longIdx.forEach((origIdx, newIdx) => {
+    full[origIdx] = longAssignments[newIdx];
+  });
+
+  for (let i = 0; i < segments.length; i++) {
+    if (longIdx.includes(i)) continue;
+    let bestSim = -Infinity;
+    let bestCluster = 0;
+    for (let li = 0; li < longIdx.length; li++) {
+      const sim = cosineSim(vectors[i], longVectors[li]);
+      if (sim > bestSim) {
+        bestSim = sim;
+        bestCluster = longAssignments[li];
+      }
+    }
+    full[i] = bestCluster;
+  }
+
+  return full;
 }

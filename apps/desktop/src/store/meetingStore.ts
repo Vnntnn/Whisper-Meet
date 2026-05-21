@@ -48,6 +48,8 @@ interface MeetingStore {
   recordingState: RecordingState;
   /** Maps segment.id → original STT text for undo support */
   originalTexts: Record<string, string>;
+  /** Id of the most recent user-edited segment; targets Cmd/Ctrl+Z undo. */
+  lastUserEditedId: string | null;
 
   // ── Segment actions ──────────────────────────────────────────────────────
   /**
@@ -93,6 +95,7 @@ export const useMeetingStore = create<MeetingStore>()(
       summary: '',
       recordingState: 'idle',
       originalTexts: {},
+      lastUserEditedId: null,
 
       sttUpdateSegment: (seg) =>
         set((state) => {
@@ -143,6 +146,7 @@ export const useMeetingStore = create<MeetingStore>()(
                 : s,
             ),
             originalTexts,
+            lastUserEditedId: id,
           };
         }),
 
@@ -156,6 +160,7 @@ export const useMeetingStore = create<MeetingStore>()(
                 ? { ...s, text: original, source: 'stt', locked: false }
                 : s,
             ),
+            lastUserEditedId: state.lastUserEditedId === id ? null : state.lastUserEditedId,
           };
         }),
 
@@ -179,7 +184,13 @@ export const useMeetingStore = create<MeetingStore>()(
       setRecordingState: (recordingState) => set({ recordingState }),
 
       resetSession: () =>
-        set({ segments: [], summary: '', originalTexts: {}, recordingState: 'idle' }),
+        set({
+          segments: [],
+          summary: '',
+          originalTexts: {},
+          recordingState: 'idle',
+          lastUserEditedId: null,
+        }),
     }),
     {
       name: 'ama-meeting-store',
@@ -189,6 +200,7 @@ export const useMeetingStore = create<MeetingStore>()(
         speakers: state.speakers.map(({ embedding: _e, ...rest }) => rest),
         summary: state.summary,
         originalTexts: state.originalTexts,
+        lastUserEditedId: state.lastUserEditedId,
       }),
     },
   ),

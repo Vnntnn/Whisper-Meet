@@ -10,13 +10,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ── tunables ───────────────────────────────────────────────────────────── */
+/* ── tunables (v2 — adaptive threshold per opt-spec §2.1) ─────────────────── */
 #define ENERGY_FLOOR_INIT    1e-6f   /* starting noise floor (RMS) */
-#define ENERGY_ADAPT_UP      0.05f   /* noise floor rise rate (silence frames) */
-#define ENERGY_ADAPT_DOWN    0.001f  /* noise floor fall rate (speech frames) */
-#define ENERGY_THRESHOLD     3.5f    /* SNR multiplier: energy > floor * THRESH → speech */
-#define ZCR_MAX_SILENCE      0.35f   /* ZCR fraction above which frame is noise-only */
-#define HANGOVER_FRAMES      8       /* frames to hold speech after energy drops */
+/* Differential adapt: silence updates faster than speech.
+ * Slower-than-v1 silence rate reduces false-positive surge in noisy rooms. */
+#define VAD_ADAPT_FAST       0.02f   /* noise floor update during silence */
+#define VAD_ADAPT_SLOW       0.002f  /* noise floor update during speech */
+#define VAD_SPEECH_MULT      4.0f    /* SNR multiplier: energy > floor * MULT → speech */
+#define ZCR_MIN_SPEECH       0.01f   /* ZCR floor — below = constant signal (DC), not speech */
+#define ZCR_MAX_SPEECH       0.35f   /* ZCR ceiling — above = broadband noise */
+/* 400ms hangover @ 30ms frames ≈ 13 frames (up from 240ms / 8 frames). */
+#define HANGOVER_FRAMES      13      /* frames to hold speech after energy drops */
 #define WARMUP_FRAMES        10      /* frames before any speech decisions are made */
 
 struct VadState {
@@ -84,13 +88,14 @@ VadResult vad_process(VadState *state, const float *samples, int n_samples) {
         return result;
     }
 
-    /* Energy-based decision: is RMS significantly above noise floor? */
-    int energy_speech = (rms > state->noise_floor * ENERGY_THRESHOLD);
+    /* SNR-gated energy decision: RMS must exceed adaptive noise floor by MULT. */
+    float snr = rms / (state->noise_floor + 1e-9f);
+    int energy_ok = (snr > VAD_SPEECH_MULT);
 
-    /* ZCR filter: very high ZCR with low energy is broadband noise, not speech. */
-    int zcr_ok = !(zcr > ZCR_MAX_SILENCE && rms < state->noise_floor * ENERGY_THRESHOLD * 2.0f);
+    /* ZCR gate: in-band ZCR rejects both DC offset (low) and broadband noise (high). */
+    int zcr_ok = (zcr > ZCR_MIN_SPEECH && zcr < ZCR_MAX_SPEECH);
 
-    int raw_speech = energy_speech && zcr_ok;
+    int raw_speech = energy_ok && zcr_ok;
 
     /* Hangover: keep speech flag alive for HANGOVER_FRAMES after energy drops. */
     if (raw_speech) {
@@ -106,12 +111,9 @@ VadResult vad_process(VadState *state, const float *samples, int n_samples) {
     if (result.is_speech)
         state->speech_frames++;
 
-    /* Adapt noise floor: rise slowly during silence, fall very slowly during speech. */
-    if (!result.is_speech) {
-        state->noise_floor += ENERGY_ADAPT_UP * (rms - state->noise_floor);
-    } else {
-        state->noise_floor += ENERGY_ADAPT_DOWN * (rms - state->noise_floor);
-    }
+    /* Adapt noise floor: fast during silence, slow during speech (per opt-spec §2.1). */
+    float adapt = result.is_speech ? VAD_ADAPT_SLOW : VAD_ADAPT_FAST;
+    state->noise_floor = state->noise_floor * (1.0f - adapt) + rms * adapt;
     /* Clamp noise floor to a minimum. */
     if (state->noise_floor < ENERGY_FLOOR_INIT)
         state->noise_floor = ENERGY_FLOOR_INIT;

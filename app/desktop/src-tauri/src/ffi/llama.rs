@@ -173,14 +173,16 @@ impl LlamaContext {
             .map(|n| n.get())
             .unwrap_or(4) as i32).clamp(1, 8);
 
-        // Initialise inference context.
+        // Initialise inference context (opt-spec §3.3 — summarization tuning).
         // SAFETY: llama_context_default_params returns a fully initialised struct.
         let mut cparams = unsafe { llama_context_default_params() };
         cparams.n_ctx = n_ctx;
-        cparams.n_batch = n_ctx;
+        cparams.n_batch = n_ctx;          /* keep ≥ prompt size for single-shot prefill */
+        cparams.n_ubatch = 512;            /* micro-batch — large = faster on CPU */
         cparams.n_threads = n_threads;
         cparams.n_threads_batch = n_threads;
-        cparams.no_perf = true;
+        cparams.no_perf = true;            /* skip perf counters */
+        cparams.offload_kqv = true;        /* offload KV cache to GPU if available */
 
         // SAFETY: model non-null; cparams initialised above.
         let ctx = unsafe { llama_init_from_model(model, cparams) };
@@ -312,6 +314,83 @@ pub fn build_chatml_prompt(cluster_text: &str) -> String {
         "<|im_start|>system\n{SYSTEM_PROMPT}<|im_end|>\n\
          <|im_start|>user\n{cluster_text}<|im_end|>\n\
          <|im_start|>assistant\n"
+    )
+}
+
+// ── V2 prompt builders (opt-spec §3.1 + §3.2) ───────────────────────────────
+
+/// Token budget per cluster prompt — keeps prefill bounded.
+pub const MAX_CLUSTER_TOKENS: usize = 1200;
+/// Generated summary length cap per cluster.
+pub const MAX_SUMMARY_TOKENS: u32 = 300;
+/// Final merge output cap.
+pub const MAX_MERGE_TOKENS: u32 = 500;
+
+/// Truncate `text` to roughly `max_tokens` (≈3 chars/token Thai, 4 chars/token EN).
+/// Keeps opening + closing context — middle is elided with `[...]`.
+pub fn truncate_to_tokens(text: &str, max_tokens: usize) -> String {
+    let char_limit = max_tokens * 3;
+    let total = text.chars().count();
+    if total <= char_limit {
+        return text.to_string();
+    }
+    let keep = char_limit / 2;
+    let chars: Vec<char> = text.chars().collect();
+    let first: String = chars[..keep].iter().collect();
+    let last: String = chars[total - keep..].iter().collect();
+    format!("{first}\n[...]\n{last}")
+}
+
+/// Cluster summary prompt — tuned for Thai IT meetings (opt-spec §3.2).
+/// Numbers rules so the model treats them as a hard checklist.
+pub fn build_cluster_prompt(
+    cluster_text: &str,
+    cluster_idx: usize,
+    keywords: &[&str],
+    action_items: &[&str],
+) -> String {
+    let kw_str = keywords.join(", ");
+    let action_str = if action_items.is_empty() {
+        "ไม่พบ".to_string()
+    } else {
+        action_items.join(", ")
+    };
+    let body = truncate_to_tokens(cluster_text, MAX_CLUSTER_TOKENS);
+    format!(
+        "<|im_start|>system\n\
+         คุณเป็นผู้ช่วยสรุปการประชุมด้านเทคโนโลยี\n\
+         กฎสำคัญ:\n\
+         1. สรุปเป็นภาษาไทย ไม่เกิน 3 ประโยค\n\
+         2. คงคำศัพท์เทคนิคภาษาอังกฤษไว้ตามเดิม: {kw_str}\n\
+         3. ระบุ action items ที่พบโดยขึ้นต้นด้วย '→'\n\
+         <|im_end|>\n\
+         <|im_start|>user\n\
+         หัวข้อที่ {idx}: (action items ที่พบ: {action_str})\n\n\
+         {body}\n\
+         <|im_end|>\n\
+         <|im_start|>assistant\n",
+        idx = cluster_idx + 1,
+    )
+}
+
+/// Final merge prompt — combines per-cluster summaries into meeting minutes.
+pub fn build_merge_prompt(cluster_summaries: &[String]) -> String {
+    let numbered = cluster_summaries
+        .iter()
+        .enumerate()
+        .map(|(i, s)| format!("{}. {}", i + 1, s))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "<|im_start|>system\n\
+         รวมสรุปย่อยเป็น Meeting Minutes ภาษาไทย\n\
+         รูปแบบ: สรุปทั่วไป 2 ประโยค + Action Items แบบ bullet\n\
+         คงคำศัพท์ภาษาอังกฤษไว้ตามเดิม\n\
+         <|im_end|>\n\
+         <|im_start|>user\n\
+         {numbered}\n\
+         <|im_end|>\n\
+         <|im_start|>assistant\n",
     )
 }
 

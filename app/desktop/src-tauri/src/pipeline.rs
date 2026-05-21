@@ -103,6 +103,13 @@ impl Pipeline {
         Ok(())
     }
 
+    /// Drop the Whisper context to free RAM before loading the LLM (CONSTRAINT-03).
+    /// Used by the sequential unload pattern in `orchestration::run_summarization`.
+    /// Safe to call from any state — no-op if no context is loaded.
+    pub fn unload_whisper(&mut self) {
+        let _ = self.whisper.take(); // Drop calls whisper_free()
+    }
+
     // ── Frame processing ─────────────────────────────────────────────────────
 
     /// Process one 480-sample frame through VAD → RNNoise → chunk buffer.

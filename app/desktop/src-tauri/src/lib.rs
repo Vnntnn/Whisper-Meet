@@ -5,7 +5,10 @@ pub mod audio;
 pub mod commands;
 pub mod ffi;
 pub mod hardware;
+pub mod models;
+pub mod orchestration;
 pub mod pipeline;
+pub mod post_process;
 
 /// Start the Tauri desktop application.
 ///

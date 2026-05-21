@@ -33,16 +33,21 @@ sys.path.insert(0, str(REPO_ROOT / "tests" / "unit"))
 # ── Targets (from BLUEPRINT.md §16) ───────────────────────────────────────────
 
 TARGETS = {
-    "vad_rtf":            0.001,   # ≤ 0.001×
-    "vad_f1":             0.80,    # ≥ 80%
-    "vad_fn_count":       0,       # = 0 (zero false negatives)
-    "rnnoise_rtf":        0.05,    # ≤ 0.05×
+    "vad_rtf":            0.001,   # ≤ 0.001× (unchanged)
+    "vad_f1":             0.92,    # ≥ 92%   (opt-spec §5 — was 0.80)
+    "vad_fp_rate":        0.20,    # ≤ 20%   (opt-spec §5 — new, was ~39%)
+    "vad_fn_count":       0,       # = 0     (unchanged)
+    "rnnoise_rtf":        0.05,    # ≤ 0.05× (unchanged)
     "whisper_tiny_rtf":   1.5,     # CI ceiling; production target 0.5× on target HW (GPU/AVX)
     "whisper_base_rtf":   2.0,     # CI ceiling; production target 1.0× on target HW
-    "whisper_wer_thai":   0.15,    # ≤ 15%
-    "llm_tok_per_sec":    5.0,     # ≥ 5 tok/s (CPU, Qwen 1.5B Q4)
-    "pipeline_rtf":       0.5,     # ≤ 0.5×  (full pipeline CPU)
-    "peak_ram_mb":        2048,    # ≤ 2048 MB (sequential load, 4GB device)
+    "whisper_wer_thai":   0.12,    # ≤ 12%   (opt-spec §5 — was 0.15)
+    "llm_tok_per_sec":    8.0,     # ≥ 8 tok/s (opt-spec §5 — was 5)
+    "pipeline_rtf":       0.5,     # ≤ 0.5×  (unchanged)
+    "peak_ram_mb":        2048,    # ≤ 2048 MB (unchanged)
+    "summary_e2e_60min_s":60,      # ≤ 60s   (opt-spec §5 — was ≤ 90s)
+    "llm_thai_ratio":     0.95,    # ≥ 95%   (opt-spec §5 — was ≥ 90%)
+    "action_precision":   0.75,    # ≥ 0.75  (opt-spec §5 — new)
+    "action_recall":      0.70,    # ≥ 0.70  (opt-spec §5 — new)
 }
 
 
